@@ -4,7 +4,7 @@
   "description": "Browser 3D virtual town garden kept by a dragon who gardens and evolves plants through genetics and dragon breath.",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/garden.test.js"
+    "test": "node --test tests/garden.test.js tests/quality.test.js"
   },
   "license": "MIT"
 }

@@ -35,6 +35,17 @@ node --test tests/garden.test.js
 
 Tests cover stage progression, gene inheritance and mutation bounds, growth/watering/evolution rules, cross-pollination generation, meter decay/rest/feeding, shop purchases, and dragon dialogue memory.
 
+## Quality baselines
+
+Renders at the RK3588 ARM64 floor (720p internal cap, 60 fps target,
+300 draw-call budget, 512 shadow map) by default and scales to the
+Ryzen mini-PC class (1080p, 2048 shadows) only when the device
+proves it. Auto tier detection, dynamic-resolution governor, Quality
+selector, `?quality=` override, `?bench=1` proof mode. Beds, soil,
+and trees are instanced to fit the draw budget. See
+[QUALITY.md](QUALITY.md). On-device RK3588/Ryzen performance is
+UNVERIFIED until a bench run on real hardware.
+
 ## Originality
 
-All code, dialogue, names, and procedural geometry in this repository are original. No third-party assets, text, or characters are used. Three.js is vendored in `vendor/` under its MIT license.
+All code, dialogue, names, and procedural geometry in this repository are original. No third-party assets, text, or characters are used. Three.js is vendored in `vendor/` under its MIT license. This repository is MIT licensed; see LICENSE.

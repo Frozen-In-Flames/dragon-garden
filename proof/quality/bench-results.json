@@ -1,0 +1,9 @@
+{
+  "measured": "2026-12-28, headless Chromium (SwiftShader software GL) on development VM",
+  "hardware": "UNVERIFIED on RK3588/Ryzen hardware; no target device available",
+  "runs": [
+    {"tier":"rk3588","reason":"manual override","frames":240,"avgFps":4.9,"avgFrameMs":202.16,"internal":"576x360","scale":0.5,"drawCalls":195,"triangles":16720,"budgetOk":false,"violations":["fps 5 < 90% of target 60"],"screenshot":"dragon-rk3588.png"},
+    {"tier":"ryzen-mini","reason":"manual override","frames":240,"avgFps":1.6,"avgFrameMs":632.06,"internal":"1152x648","scale":0.6,"drawCalls":213,"triangles":17944,"budgetOk":false,"violations":["fps 2 < 90% of target 60"],"screenshot":"dragon-ryzen-mini.png"}
+  ],
+  "notes": "Draw calls (195 RK3588 tier, instanced beds/soil/trees) and triangles (16.7k) are inside budget. FPS is SwiftShader software rendering on a shared VM CPU, not a GPU claim: it proves the governor floors scale under overload, nothing about Mali-G610 or Radeon 860M speed. On-device bench still owed."
+}

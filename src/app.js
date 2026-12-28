@@ -2,7 +2,28 @@ import {
   mulberry32, makePlant, tickPlant, waterPlant, dragonBreath, crossPollinate,
   stageFor, freshMeters, tickMeters, feedDragon, SHOP, buyItem, dragonReply, diaryEntry,
 } from "./garden.js";
+import { TIERS, detectTier, fitResolution, ScaleGovernor, evaluateBudget, probeSignals } from "./quality.js";
 
+const params = new URLSearchParams(location.search);
+let quality = detectTier(probeSignals(params.get("quality") || undefined));
+let governor = new ScaleGovernor(quality.tier);
+let rendererRef = null, sunRef = null, benchFrames = 0, benchMs = 0, frameNo = 0;
+const benchMode = params.has("bench");
+function applyQuality() {
+  if (!rendererRef) return;
+  const r = fitResolution(innerWidth, innerHeight, quality.tier, governor.scale, devicePixelRatio || 1);
+  rendererRef.setPixelRatio(r.pixelRatio);
+  rendererRef.setSize(innerWidth, innerHeight);
+  if (sunRef) {
+    sunRef.shadow.mapSize.set(quality.tier.shadowMapSize, quality.tier.shadowMapSize);
+    if (sunRef.shadow.map) { sunRef.shadow.map.dispose(); sunRef.shadow.map = null; }
+  }
+}
+function setQuality(override) {
+  quality = detectTier(probeSignals(override));
+  governor = new ScaleGovernor(quality.tier);
+  applyQuality();
+}
 const rng = mulberry32((Date.now() % 2147483647) || 12345);
 const KEY = "dragon-garden-v1";
 const $ = (s) => document.querySelector(s);
@@ -188,8 +209,7 @@ async function init3D() {
   const T = THREE;
   dragonTarget = new T.Vector3(0, 0, 4);
   const renderer = new T.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.setSize(innerWidth, innerHeight);
+  rendererRef = renderer;
   renderer.shadowMap.enabled = true;
   $("#scene").appendChild(renderer.domElement);
 
@@ -204,7 +224,7 @@ async function init3D() {
 
   scene.add(new T.HemisphereLight(0xcfefff, 0x3d6b35, 1.15));
   const sun = new T.DirectionalLight(0xfff2cc, 2.1);
-  sun.position.set(18, 28, 12); sun.castShadow = true;
+  sun.position.set(18, 28, 12); sun.castShadow = true; sunRef = sun;
   sun.shadow.camera.left = -30; sun.shadow.camera.right = 30;
   sun.shadow.camera.top = 30; sun.shadow.camera.bottom = -30;
   scene.add(sun);
@@ -237,14 +257,19 @@ async function init3D() {
     h.position.set(x, 0, z); h.lookAt(0, 0, 0); scene.add(h);
   }
   // Trees, lamps, fence, roost, well, market stall.
-  for (let i = 0; i < 14; i++) {
-    const ang = rng() * Math.PI * 2, r = 16 + rng() * 13;
-    const tree = new T.Group();
-    const trunk = new T.Mesh(new T.CylinderGeometry(0.22, 0.32, 1.8, 7), mat(0x6b4632));
-    trunk.position.y = 0.9; trunk.castShadow = true; tree.add(trunk);
-    const crown = new T.Mesh(new T.SphereGeometry(1.5 + rng(), 10, 8), mat(i % 3 ? 0x3e7d3a : 0x5da24e));
-    crown.position.y = 2.9; crown.castShadow = true; tree.add(crown);
-    tree.position.set(Math.sin(ang) * r, 0, Math.cos(ang) * r); scene.add(tree);
+  { // Trees instanced: 28 meshes -> 2 draw calls (RK3588 draw budget).
+    const trunks = new T.InstancedMesh(new T.CylinderGeometry(0.22, 0.32, 1.8, 7), mat(0x6b4632), 14);
+    const crowns = new T.InstancedMesh(new T.SphereGeometry(1, 10, 8), mat(0xffffff), 14);
+    const m4 = new T.Matrix4(), q = new T.Quaternion(), v = new T.Vector3(), sc = new T.Vector3();
+    for (let i = 0; i < 14; i++) {
+      const ang = rng() * Math.PI * 2, r = 16 + rng() * 13;
+      const x = Math.sin(ang) * r, z = Math.cos(ang) * r, cr = 1.5 + rng();
+      m4.compose(v.set(x, 0.9, z), q, sc.set(1, 1, 1)); trunks.setMatrixAt(i, m4);
+      m4.compose(v.set(x, 2.9, z), q, sc.set(cr, cr, cr)); crowns.setMatrixAt(i, m4);
+      crowns.setColorAt(i, new T.Color(i % 3 ? 0x3e7d3a : 0x5da24e));
+    }
+    trunks.castShadow = crowns.castShadow = true;
+    scene.add(trunks, crowns);
   }
   const stall = new T.Group();
   const counter = new T.Mesh(new T.BoxGeometry(3.4, 1.1, 1.6), mat(0x9a6b45));
@@ -260,12 +285,17 @@ async function init3D() {
   roost.position.set(-11, 0.35, 9); roost.castShadow = true; scene.add(roost);
 
   // Garden beds.
-  for (let i = 0; i < 24; i++) {
-    const { x, z } = bedPos(i);
-    const bed = new T.Mesh(new T.BoxGeometry(2.5, 0.35, 2.5), mat(0x5d4030));
-    bed.position.set(x, 0.17, z); bed.receiveShadow = true; bed.castShadow = true; scene.add(bed);
-    const soil = new T.Mesh(new T.BoxGeometry(2.25, 0.1, 2.25), mat(0x3e2a1e));
-    soil.position.set(x, 0.38, z); scene.add(soil);
+  { // Beds + soil instanced: 48 meshes -> 2 draw calls.
+    const beds = new T.InstancedMesh(new T.BoxGeometry(2.5, 0.35, 2.5), mat(0x5d4030), 24);
+    const soils = new T.InstancedMesh(new T.BoxGeometry(2.25, 0.1, 2.25), mat(0x3e2a1e), 24);
+    const m4 = new T.Matrix4();
+    for (let i = 0; i < 24; i++) {
+      const { x, z } = bedPos(i);
+      m4.makeTranslation(x, 0.17, z); beds.setMatrixAt(i, m4);
+      m4.makeTranslation(x, 0.38, z); soils.setMatrixAt(i, m4);
+    }
+    beds.receiveShadow = beds.castShadow = true; soils.receiveShadow = true;
+    scene.add(beds, soils);
   }
 
   buildPlantMesh = (plant) => {
@@ -288,7 +318,7 @@ async function init3D() {
       const petalMat = mat(col, {
         emissive: col, emissiveIntensity: stage === "evolved" ? 0.75 : plant.genes.glow * 0.35,
       });
-      const n = stage === "sprout" ? 3 : plant.genes.petals;
+      const n = stage === "sprout" ? 3 : Math.min(plant.genes.petals, quality.tier.petalCap);
       for (let i = 0; i < n; i++) {
         const petal = new T.Mesh(new T.SphereGeometry(0.24 * scale, 8, 6), petalMat);
         petal.scale.set(1.6, 0.35, 0.8);
@@ -316,8 +346,9 @@ async function init3D() {
   burstAt = (plant, color) => {
     const idx = state.plants.indexOf(plant); const { x, z } = bedPos(Math.max(0, idx));
     const geo = new T.BufferGeometry();
-    const pts = new Float32Array(90 * 3);
-    for (let i = 0; i < 90; i++) {
+    const N = quality.tier.burstParticles;
+    const pts = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
       pts[i * 3] = x + (rng() - 0.5); pts[i * 3 + 1] = 1 + rng() * 1.6; pts[i * 3 + 2] = z + (rng() - 0.5);
     }
     geo.setAttribute("position", new T.BufferAttribute(pts, 3));
@@ -395,7 +426,7 @@ async function init3D() {
   addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
   addEventListener("resize", () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-    renderer.setSize(innerWidth, innerHeight);
+    applyQuality();
   });
 
   // Dragon behavior loop: garden rounds, watering, breath, rest, play.
@@ -403,7 +434,11 @@ async function init3D() {
   const clock = new T.Clock();
   function animate() {
     requestAnimationFrame(animate);
-    const dt = Math.min(clock.getDelta(), 0.05);
+    const rawDt = clock.getDelta();
+    const dt = Math.min(rawDt, 0.05);
+    frameNo++;
+    if (rawDt > 0) { const g = governor.update(rawDt * 1000); if (g.changed) applyQuality(); }
+    if (benchMode) { benchFrames++; benchMs += rawDt * 1000; if (benchFrames === 240) writeBench(); }
     const t = clock.elapsedTime;
     taskTimer -= dt;
 
@@ -480,10 +515,33 @@ async function init3D() {
       if (bursts[i].life <= 0) { scene.remove(bursts[i].points); bursts.splice(i, 1); }
     }
     renderer.render(scene, camera);
+    if (frameNo % 30 === 0) {
+      const info = renderer.info.render;
+      const el = document.querySelector("#quality-line");
+      if (el) el.textContent = `${quality.tier.id} · ${Math.round(1000 / Math.max(governor.emaMs, 0.01))} fps · internal ${renderer.domElement.width}x${renderer.domElement.height} scale ${governor.scale} · draws ${info.calls}/${quality.tier.maxDrawCalls} · tris ${info.triangles}/${quality.tier.maxTriangles}`;
+    }
   }
+  function writeBench() {
+    const avgMs = benchMs / benchFrames, avgFps = 1000 / avgMs;
+    const info = renderer.info.render;
+    const budget = evaluateBudget(quality.tier, { drawCalls: info.calls, triangles: info.triangles, fps: avgFps });
+    const result = { tier: quality.tier.id, reason: quality.reason, frames: benchFrames,
+      avgFps: +avgFps.toFixed(1), avgFrameMs: +avgMs.toFixed(2),
+      internal: renderer.domElement.width + "x" + renderer.domElement.height,
+      scale: governor.scale, drawCalls: info.calls, triangles: info.triangles,
+      budgetOk: budget.ok, violations: budget.violations,
+      hardware: "UNVERIFIED on RK3588/Ryzen hardware; measured in this browser only" };
+    window.__qualityBench = result;
+    const el = document.createElement("pre"); el.id = "bench-result";
+    el.textContent = JSON.stringify(result); document.body.appendChild(el);
+  }
+  applyQuality();
   animate();
   setStatus("Emberlyn is tending the beds. Talk to her below.");
 }
 
+const qualitySel = document.querySelector("#quality");
+if (params.get("quality")) qualitySel.value = params.get("quality");
+qualitySel.addEventListener("change", () => setQuality(qualitySel.value === "auto" ? undefined : qualitySel.value));
 renderUI();
 init3D();
