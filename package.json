@@ -1,10 +1,10 @@
 {
   "name": "dragon-garden",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Browser 3D virtual town garden kept by a dragon who gardens and evolves plants through genetics and dragon breath.",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/garden.test.js tests/quality.test.js tests/ui.test.js"
+    "test": "node --test tests/garden.test.js tests/genetics.test.js tests/quality.test.js tests/ui.test.js"
   },
   "license": "MIT"
 }

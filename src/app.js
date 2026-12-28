@@ -1,8 +1,9 @@
 import {
   mulberry32, makePlant, tickPlant, waterPlant, dragonBreath, crossPollinate,
   stageFor, freshMeters, tickMeters, feedDragon, SHOP, buyItem, dragonReply, diaryEntry,
-} from "./garden.js";
-import { TIERS, detectTier, fitResolution, ScaleGovernor, evaluateBudget, probeSignals } from "./quality.js";
+  offspringPreview, describeLineage, normalizePlant, evolvedAura,
+} from "./garden.js?v=20261228-genetics";
+import { TIERS, detectTier, fitResolution, ScaleGovernor, evaluateBudget, probeSignals } from "./quality.js?v=20261228-genetics";
 
 const params = new URLSearchParams(location.search);
 let quality = detectTier(probeSignals(params.get("quality") || undefined));
@@ -50,6 +51,10 @@ let state;
 try { state = JSON.parse(localStorage.getItem(KEY)) || defaultState(); }
 catch { state = defaultState(); }
 if (!state.plants?.length) state = defaultState();
+// Older saves predate lineage: normalize in place, keep every saved value.
+state.plants.forEach(normalizePlant);
+{ const seen = new Set();
+  for (const p of state.plants) { if (seen.has(p.id)) p.id = `${p.id}-${seen.size}`; seen.add(p.id); } }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
 const logFeed = (t) => { state.feed.unshift(t); state.feed = state.feed.slice(0, 40); };
 const say = (t) => { $("#dragon-speech").textContent = `Emberlyn: “${t}”`; };
@@ -60,17 +65,55 @@ const METER_LABEL = { fullness: "Fullness", energy: "Energy", wonder: "Wonder", 
 $("#meter-rows").innerHTML = Object.keys(METER_LABEL).map((m) =>
   `<div class="meter"><span>${METER_LABEL[m]}</span><span class="bar"><i id="bar-${m}"></i></span><span id="val-${m}"></span></div>`).join("");
 
+// Lineage <details> must survive the 1s re-render: remember which are open.
+const openLineage = new Set();
+document.addEventListener("toggle", (e) => {
+  const d = e.target.closest?.("[data-lineage]");
+  if (!d) return;
+  if (d.open) openLineage.add(d.dataset.lineage); else openLineage.delete(d.dataset.lineage);
+}, true);
+
+// The pair Cross-pollinate will use is the first two blooms; show the exact
+// trait ranges their offspring can land in before the player commits.
+function renderOffspringPreview() {
+  const el = $("#offspring-preview");
+  const blooms = state.plants.filter((p) => ["bloom", "evolved"].includes(stageFor(p.growth, p.evolution)));
+  if (blooms.length < 2) {
+    el.innerHTML = `<small>🧬 Cross-pollination preview: grow ${2 - blooms.length} more bloom${blooms.length === 1 ? "" : "s"} to see offspring trait ranges here.</small>`;
+    return;
+  }
+  const [a, b] = blooms;
+  const pv = offspringPreview(a.genes, b.genes);
+  const gen = Math.max(a.generation, b.generation) + 1;
+  el.innerHTML = `<strong>🧬 Offspring preview · Gen ${gen}</strong>
+    <small><span class="swatch" style="background:hsl(${a.genes.hue} 80% 60%)"></span>${escapeHtml(a.name)} × <span class="swatch" style="background:hsl(${b.genes.hue} 80% 60%)"></span>${escapeHtml(b.name)}<br>
+    hue ${pv.hue.parents[0]}° or ${pv.hue.parents[1]}° (±${pv.hue.mutationSpan}° if mutated) · height ${pv.height.min}–${pv.height.max} · petals ${pv.petals.min}–${pv.petals.max}<br>
+    glow ${pv.glow.min}–${pv.glow.max} · resilience ${pv.resilience.min}–${pv.resilience.max}<br>
+    Each gene is inherited from one parent; mutation may shift it within these ranges.</small>`;
+}
+
 function renderUI() {
   $("#petals").textContent = state.petals;
   for (const m of Object.keys(METER_LABEL)) {
     const bar = $(`#bar-${m}`); if (bar) bar.style.width = `${state.meters[m]}%`;
     const val = $(`#val-${m}`); if (val) val.textContent = Math.round(state.meters[m]);
   }
-  $("#plant-list").innerHTML = state.plants.map((p) => {
+  renderOffspringPreview();
+  const auras = evolvedAura(state.plants);
+  $("#plant-list").innerHTML = state.plants.map((p, i) => {
     const stage = stageFor(p.growth, p.evolution);
-    return `<li><div class="row"><strong><span class="swatch" style="background:hsl(${p.genes.hue} 80% 60%)"></span>${p.name}</strong><span>${stage}${stage === "evolved" ? " ✨" : ""}</span></div>
-    <small>Gen ${p.generation} · growth ${Math.min(100, Math.round(p.growth))}% · water ${Math.round(p.water)}% · evolution ${p.evolution}/3<br>
-    genes: hue ${p.genes.hue}° · height ${p.genes.height} · petals ${p.genes.petals} · glow ${p.genes.glow} · resilience ${p.genes.resilience}</small>
+    const aura = auras[i];
+    const lineage = describeLineage(p);
+    const lineageHtml = lineage
+      ? `<details class="lineage" data-lineage="${p.id}"${openLineage.has(p.id) ? " open" : ""}><summary>Lineage: ${escapeHtml(p.lineage.parents[0].name)} × ${escapeHtml(p.lineage.parents[1].name)}${p.lineage.mutations.length ? ` · ⚡ mutated ${p.lineage.mutations.join(", ")}` : " · no mutation"}</summary>
+        <table>${lineage.map((r) => `<tr><td>${r.gene}</td><td>${r.parentA}</td><td>${r.parentB}</td><td><strong>${r.value}</strong></td><td>${r.mutated ? "⚡ mutated from " : "from "}${escapeHtml(r.fromName.split(" ")[0])}</td></tr>`).join("")}</table>
+        <small>columns: gene · parent 1 · parent 2 · this plant · inherited</small></details>`
+      : `<small class="founder">Founder plant, no parents recorded.</small>`;
+    return `<li><div class="row"><strong><span class="swatch" style="background:hsl(${p.genes.hue} 80% 60%)"></span>${escapeHtml(p.name)}</strong><span class="gen-badge">Bed ${i + 1} · Gen ${p.generation}</span></div>
+    <small>${stage}${stage === "evolved" ? " ✨ evolved, aura to neighboring beds" : ""} · growth ${Math.min(100, Math.round(p.growth))}% · water ${Math.round(p.water)}% · evolution ${p.evolution}/3<br>
+    genes: hue ${p.genes.hue}° · height ${p.genes.height} · petals ${p.genes.petals} · glow ${p.genes.glow} · resilience ${p.genes.resilience}
+    ${aura.strength > 0 ? `<br><span class="aura-note">✨ aura +${aura.strength} from ${aura.sources.map(escapeHtml).join(", ")}: grows faster, dries slower</span>` : ""}</small>
+    ${lineageHtml}
     <div class="btn-row"><button data-act="water" data-id="${p.id}">Water</button>
     <button data-act="breathe" data-id="${p.id}">Dragon breath</button>
     <button data-act="harvest" data-id="${p.id}">Harvest petals</button></div></li>`;
@@ -133,7 +176,7 @@ $("#panel").addEventListener("click", (e) => {
     state.petals += gain; plant.growth = Math.max(45, plant.growth - 35);
     logFeed(`Harvested ${gain} petals from ${plant.name}.`);
     say(`${gain} petals, fairly earned. ${plant.name} will bloom again.`);
-    rebuildPlant(plant);
+    rebuildAllPlants(); // harvesting an evolved plant ends its aura
   }
   save(); renderUI();
 });
@@ -142,9 +185,9 @@ function breatheOn(plant) {
   const r = dragonBreath(plant);
   if (r.reason === "too-young") { say(`${plant.name} is too young for my breath. Let it bud first.`); return; }
   logFeed(`Emberlyn breathed warm light on ${plant.name} (evolution ${plant.evolution}/3).`);
-  say(r.evolved ? `${plant.name} has evolved! Look at that glow.` : `${plant.name} shimmers. ${3 - plant.evolution} more breaths to evolve.`);
+  say(r.evolved ? `${plant.name} has evolved! Its aura now helps the beds beside it grow.` : `${plant.name} shimmers. ${3 - plant.evolution} more breaths to evolve.`);
   burstAt(plant, 0xffd166);
-  rebuildPlant(plant);
+  if (r.evolved) rebuildAllPlants(); else rebuildPlant(plant);
 }
 
 function purchase(id) {
@@ -163,6 +206,7 @@ function purchase(id) {
 }
 function addPlant(p) {
   if (state.plants.length >= 24) { say("The beds are full. Harvest or cross-pollinate first."); return; }
+  while (state.plants.some((q) => q.id === p.id)) p.id = `${p.id}-x`;
   state.plants.push(p); buildPlantMesh(p);
   logFeed(`Planted ${p.name} (hue ${p.genes.hue}°, ${p.genes.petals} petals in its genes).`);
 }
@@ -176,7 +220,12 @@ $("#btn-pollinate").addEventListener("click", () => {
   const blooms = state.plants.filter((p) => ["bloom", "evolved"].includes(stageFor(p.growth, p.evolution)));
   if (blooms.length < 2) { say("Cross-pollination needs two blooms. Grow a few more first."); return; }
   const child = crossPollinate(blooms[0], blooms[1], rng);
-  if (child) { addPlant(child); say(`A new seed: ${child.name}. Its genes carry both parents.`); }
+  if (child) {
+    addPlant(child);
+    const mut = child.lineage.mutations;
+    logFeed(`Cross-pollinated ${blooms[0].name} × ${blooms[1].name}: ${child.name} (Gen ${child.generation})${mut.length ? `, mutated ${mut.join(", ")}` : ", no mutation"}.`);
+    say(`A new seed: ${child.name}, generation ${child.generation}. ${mut.length ? `Mutation shifted its ${mut.join(" and ")}.` : "Its genes carry both parents, unchanged."} Open its Lineage to see who gave what.`);
+  }
   save(); renderUI();
 });
 $("#btn-feed").addEventListener("click", () => { feedDragon(state.meters, "berry"); say("Berries. Perfect. You may stay."); save(); renderUI(); });
@@ -210,11 +259,12 @@ $("#diary-form").addEventListener("submit", (e) => {
 setInterval(() => {
   tickMeters(state.meters, 1, state.activity);
   const care = state.sunLamp ? 0.6 : 0.25;
-  for (const p of state.plants) {
+  const auras = evolvedAura(state.plants);
+  state.plants.forEach((p, i) => {
     const before = stageFor(p.growth, p.evolution);
-    const after = tickPlant(p, 1, care);
+    const after = tickPlant(p, 1, care, auras[i].strength);
     if (after !== before) { logFeed(`${p.name} became a ${after}.`); rebuildPlant(p); }
-  }
+  });
   if (state.meters.energy < 18) state.activity = "rest";
   if (state.activity === "rest" && state.meters.energy > 85) state.activity = "garden";
   save(); renderUI();
@@ -228,6 +278,7 @@ const bedPos = (i) => {
 };
 function burstAt() {} // replaced once 3D loads
 function rebuildPlant() {}
+function rebuildAllPlants() {} // aura changes touch neighbors too
 function buildPlantMesh() {}
 
 async function init3D() {
@@ -356,8 +407,11 @@ async function init3D() {
     }
     if (stage !== "seed") {
       const col = new T.Color().setHSL(plant.genes.hue / 360, 0.78, 0.6);
+      // Neighbors of an evolved plant visibly borrow its glow.
+      const aura = evolvedAura(state.plants)[Math.max(0, idx)]?.strength || 0;
       const petalMat = mat(col, {
-        emissive: col, emissiveIntensity: stage === "evolved" ? 0.75 : plant.genes.glow * 0.35,
+        emissive: col,
+        emissiveIntensity: stage === "evolved" ? 0.75 : plant.genes.glow * 0.35 + aura * 0.45,
       });
       const n = stage === "sprout" ? 3 : Math.min(plant.genes.petals, quality.tier.petalCap);
       for (let i = 0; i < n; i++) {
@@ -374,6 +428,10 @@ async function init3D() {
         const halo = new T.Mesh(new T.TorusGeometry(0.75 * scale, 0.045, 8, 32),
           mat(0xffe9a8, { emissive: 0xffd166, emissiveIntensity: 1.4 }));
         halo.rotation.x = Math.PI / 2.4; halo.position.y = h + 0.35; g.add(halo);
+        // Ground aura ring reaching toward the neighboring beds it buffs.
+        const ring = new T.Mesh(new T.TorusGeometry(1.45, 0.05, 8, 40),
+          mat(0xffe9a8, { emissive: 0xffd166, emissiveIntensity: 0.9 + plant.genes.glow * 0.6 }));
+        ring.rotation.x = Math.PI / 2; ring.position.y = 0.06; g.add(ring);
       }
     }
     scene.add(g); plantMeshes.set(plant.id, g);
@@ -384,6 +442,7 @@ async function init3D() {
     if (old) { scene.remove(old); plantMeshes.delete(plant.id); }
     buildPlantMesh(plant);
   };
+  rebuildAllPlants = () => state.plants.forEach(rebuildPlant);
   burstAt = (plant, color) => {
     const idx = state.plants.indexOf(plant); const { x, z } = bedPos(Math.max(0, idx));
     const geo = new T.BufferGeometry();

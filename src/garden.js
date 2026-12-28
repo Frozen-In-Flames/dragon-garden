@@ -30,22 +30,67 @@ export function randomGenes(rng) {
   };
 }
 
-// Cross two parents: inherit each gene from either parent, then mutate slightly.
-export function crossGenes(a, b, rng, mutationRate = 0.12) {
-  const pick = (x, y) => (rng() < 0.5 ? x : y);
-  const child = {
-    hue: pick(a.hue, b.hue),
-    height: pick(a.height, b.height),
-    petals: pick(a.petals, b.petals),
-    glow: pick(a.glow, b.glow),
-    resilience: pick(a.resilience, b.resilience),
+export const GENE_KEYS = ["hue", "height", "petals", "glow", "resilience"];
+// Hard bounds every gene is clamped to, mutation included.
+export const GENE_BOUNDS = {
+  hue: [0, 359], height: [0.3, 2.4], petals: [3, 14], glow: [0, 1], resilience: [0, 1],
+};
+// Largest shift one mutation can apply to each gene (hue wraps around 360).
+export const MUTATION_SPAN = { hue: 30, height: 0.25, petals: 1, glow: 0.2, resilience: 0.2 };
+
+// Cross two parents: inherit each gene from either parent, then mutate
+// slightly. The report form also records, per gene, which parent it came
+// from and whether mutation changed it, so lineage is legible in play.
+// RNG draw order matches the original crossGenes exactly.
+export function crossGenesWithReport(a, b, rng, mutationRate = 0.12) {
+  const inheritance = {};
+  const child = {};
+  for (const gene of GENE_KEYS) {
+    const from = rng() < 0.5 ? "a" : "b";
+    child[gene] = from === "a" ? a[gene] : b[gene];
+    inheritance[gene] = { from, parentValue: child[gene], value: child[gene], mutated: false };
+  }
+  const mutate = (gene, apply) => {
+    if (rng() >= mutationRate) return;
+    const before = child[gene];
+    child[gene] = apply(before);
+    inheritance[gene].value = child[gene];
+    inheritance[gene].mutated = child[gene] !== before;
   };
-  if (rng() < mutationRate) child.hue = (child.hue + Math.floor(rng() * 61) - 30 + 360) % 360;
-  if (rng() < mutationRate) child.height = +Math.max(0.3, Math.min(2.4, child.height + (rng() - 0.5) * 0.5)).toFixed(3);
-  if (rng() < mutationRate) child.petals = Math.max(3, Math.min(14, child.petals + (rng() < 0.5 ? -1 : 1)));
-  if (rng() < mutationRate) child.glow = +Math.max(0, Math.min(1, child.glow + (rng() - 0.5) * 0.4)).toFixed(3);
-  if (rng() < mutationRate) child.resilience = +Math.max(0, Math.min(1, child.resilience + (rng() - 0.5) * 0.4)).toFixed(3);
-  return child;
+  mutate("hue", (v) => (v + Math.floor(rng() * 61) - 30 + 360) % 360);
+  mutate("height", (v) => +Math.max(0.3, Math.min(2.4, v + (rng() - 0.5) * 0.5)).toFixed(3));
+  mutate("petals", (v) => Math.max(3, Math.min(14, v + (rng() < 0.5 ? -1 : 1))));
+  mutate("glow", (v) => +Math.max(0, Math.min(1, v + (rng() - 0.5) * 0.4)).toFixed(3));
+  mutate("resilience", (v) => +Math.max(0, Math.min(1, v + (rng() - 0.5) * 0.4)).toFixed(3));
+  return { genes: child, inheritance };
+}
+
+export function crossGenes(a, b, rng, mutationRate = 0.12) {
+  return crossGenesWithReport(a, b, rng, mutationRate).genes;
+}
+
+// Exact trait ranges an offspring of these two parents can land in, before
+// planting: each gene is one parent's value, shifted at most MUTATION_SPAN
+// by mutation and clamped to GENE_BOUNDS. Hue is circular, so it reports
+// both parent centers plus the span instead of a linear min/max.
+export function offspringPreview(aGenes, bGenes) {
+  const range = (gene) => {
+    const [lo, hi] = GENE_BOUNDS[gene];
+    const span = MUTATION_SPAN[gene];
+    const round = (v) => +v.toFixed(3);
+    return {
+      parents: [aGenes[gene], bGenes[gene]],
+      min: round(Math.max(lo, Math.min(aGenes[gene], bGenes[gene]) - span)),
+      max: round(Math.min(hi, Math.max(aGenes[gene], bGenes[gene]) + span)),
+    };
+  };
+  return {
+    hue: { parents: [aGenes.hue, bGenes.hue], mutationSpan: MUTATION_SPAN.hue },
+    height: range("height"),
+    petals: range("petals"),
+    glow: range("glow"),
+    resilience: range("resilience"),
+  };
 }
 
 let plantSeq = 0;
@@ -60,15 +105,60 @@ export function makePlant(rng, genes = null, name = null) {
     evolution: 0,
     generation: 1,
     age: 0,
+    lineage: null, // founders; crossPollinate fills parents + inheritance
   };
 }
 
-// One garden tick (dt in seconds). Dragon care boosts growth; dry soil slows it.
-export function tickPlant(plant, dt, care = 0) {
+// Backward-compatible save repair: plants saved before lineage existed (or
+// with any field missing) gain safe defaults instead of breaking the UI.
+// Existing values are never overwritten, only clamped into gene bounds.
+export function normalizePlant(plant) {
+  if (!plant || typeof plant !== "object") return plant;
+  plant.genes = { ...randomGenes(() => 0.5), ...(plant.genes || {}) };
+  for (const gene of GENE_KEYS) {
+    const [lo, hi] = GENE_BOUNDS[gene];
+    const v = Number(plant.genes[gene]);
+    plant.genes[gene] = Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
+  }
+  plant.growth = Number.isFinite(plant.growth) ? plant.growth : 0;
+  plant.water = Number.isFinite(plant.water) ? plant.water : 50;
+  plant.evolution = Number.isFinite(plant.evolution) ? plant.evolution : 0;
+  plant.generation = Number.isFinite(plant.generation) && plant.generation >= 1
+    ? Math.floor(plant.generation) : 1;
+  plant.age = Number.isFinite(plant.age) ? plant.age : 0;
+  if (!plant.lineage || !Array.isArray(plant.lineage.parents)) plant.lineage = null;
+  return plant;
+}
+
+// Evolved plants radiate an aura to the beds orthogonally beside them
+// (beds are a grid, `cols` wide, in planting order). Each evolved neighbor
+// contributes 0.25 + 0.25 * its glow gene, capped at 1 total. The aura is
+// real simulation input, not decoration: see tickPlant.
+export function evolvedAura(plants, cols = 6) {
+  return plants.map((plant, i) => {
+    const col = i % cols, row = Math.floor(i / cols);
+    const sources = [];
+    let strength = 0;
+    plants.forEach((other, j) => {
+      if (j === i || stageFor(other.growth, other.evolution) !== "evolved") return;
+      const oc = j % cols, orow = Math.floor(j / cols);
+      if (Math.abs(oc - col) + Math.abs(orow - row) !== 1) return;
+      sources.push(other.name);
+      strength += 0.25 + 0.25 * other.genes.glow;
+    });
+    return { strength: +Math.min(1, strength).toFixed(3), sources };
+  });
+}
+
+// One garden tick (dt in seconds). Dragon care boosts growth; dry soil slows
+// it. An evolved-neighbor aura (0..1) lends resilience: soil dries slower
+// and vigor rises, as if the evolved plant's glow/resilience rubs off.
+export function tickPlant(plant, dt, care = 0, aura = 0) {
   plant.age += dt;
-  plant.water = Math.max(0, plant.water - dt * (1.6 - plant.genes.resilience));
+  const resilience = Math.min(1, plant.genes.resilience + aura * 0.3);
+  plant.water = Math.max(0, plant.water - dt * (1.6 - resilience));
   const moisture = plant.water > 15 ? 1 : 0.25;
-  const vigor = 0.7 + plant.genes.resilience * 0.6;
+  const vigor = 0.7 + resilience * 0.6 + aura * 0.2;
   plant.growth = Math.min(130, plant.growth + dt * moisture * vigor * (1 + care));
   return stageFor(plant.growth, plant.evolution);
 }
@@ -92,10 +182,37 @@ export function dragonBreath(plant) {
 export function crossPollinate(a, b, rng) {
   if (stageFor(a.growth, a.evolution) !== "bloom" && stageFor(a.growth, a.evolution) !== "evolved") return null;
   if (stageFor(b.growth, b.evolution) !== "bloom" && stageFor(b.growth, b.evolution) !== "evolved") return null;
-  const child = makePlant(rng, crossGenes(a.genes, b.genes, rng));
+  const { genes, inheritance } = crossGenesWithReport(a.genes, b.genes, rng);
+  const child = makePlant(rng, genes);
   child.generation = Math.max(a.generation, b.generation) + 1;
   child.name = `${a.name.split(" ")[0]}-${b.name.split(" ")[0]} Gen ${child.generation}`;
+  // Snapshot both parents (name, generation, genes) so lineage stays
+  // legible even after a parent is harvested or the save is reloaded.
+  const snapshot = (p) => ({ id: p.id, name: p.name, generation: p.generation, genes: { ...p.genes } });
+  child.lineage = {
+    parents: [snapshot(a), snapshot(b)],
+    inheritance,
+    mutations: GENE_KEYS.filter((gene) => inheritance[gene].mutated),
+  };
   return child;
+}
+
+// Structured lineage rows for display: one per gene, naming the parent the
+// gene came from and flagging mutation. Null for founders / old saves.
+export function describeLineage(plant) {
+  if (!plant?.lineage?.parents?.length) return null;
+  const [pa, pb] = plant.lineage.parents;
+  return GENE_KEYS.map((gene) => {
+    const inh = plant.lineage.inheritance?.[gene] || {};
+    return {
+      gene,
+      value: plant.genes[gene],
+      parentA: pa.genes[gene],
+      parentB: pb.genes[gene],
+      fromName: inh.from === "b" ? pb.name : pa.name,
+      mutated: Boolean(inh.mutated),
+    };
+  });
 }
 
 export const METERS = ["fullness", "energy", "wonder", "joy", "calm"];

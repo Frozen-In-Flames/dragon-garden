@@ -33,6 +33,19 @@ test('phone layout: bottom sheets capped, one-line speech, compact HUD', () => {
   assert.match(phone, /#hud-top h1\{font-size:19px\}/);
 });
 
+test('genetics visibility: preview, lineage, bed/gen, aura in Plants sheet', () => {
+  assert.match(html, /id="offspring-preview"/);
+  assert.match(app, /offspringPreview\(a\.genes, b\.genes\)/);
+  assert.match(app, /describeLineage\(p\)/);
+  assert.match(app, /Bed \$\{i \+ 1\} · Gen \$\{p\.generation\}/);
+  assert.match(app, /evolvedAura\(state\.plants\)/);
+  assert.match(app, /tickPlant\(p, 1, care, auras\[i\]\.strength\)/);
+  // Lineage details survive the 1s re-render instead of snapping shut.
+  assert.match(app, /openLineage/);
+  // Old saves are normalized on load, not discarded.
+  assert.match(app, /state\.plants\.forEach\(normalizePlant\)/);
+});
+
 test('portrait camera frames the dragon on the first screen', () => {
   assert.match(app, /portrait\(\) \? 64 : 50/);
   assert.match(app, /dist = portrait\(\) \? 23 : 30/);
