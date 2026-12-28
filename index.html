@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dragon Garden — Emberlyn's Town Garden</title>
+<meta name="description" content="A browser 3D virtual town garden kept by Emberlyn, a dragon who gardens, talks, and evolves plants through genetics and dragon breath.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="scene" aria-label="3D dragon garden town"></div>
+
+<header id="hud-top">
+  <div>
+    <h1>🐉 Dragon Garden</h1>
+    <p id="status-line">Emberlyn is tending the beds…</p>
+  </div>
+  <div id="wallet" title="Petal currency">🌸 <span id="petals">0</span> petals</div>
+</header>
+
+<aside id="meters" aria-label="Dragon meters">
+  <h2>Emberlyn</h2>
+  <div id="meter-rows"></div>
+  <div class="btn-row">
+    <button id="btn-feed">Feed berries</button>
+    <button id="btn-rest">Rest</button>
+    <button id="btn-play">Play</button>
+    <button id="btn-whistle">Whistle (E)</button>
+  </div>
+  <p class="hint">Drag to look · scroll to zoom · W/A/S/D guide Emberlyn · E whistle</p>
+</aside>
+
+<aside id="panel">
+  <nav id="tabs" role="tablist">
+    <button data-tab="plants" class="active">Plants</button>
+    <button data-tab="shop">Shop</button>
+    <button data-tab="diary">Diary</button>
+    <button data-tab="feed">Town feed</button>
+  </nav>
+  <section id="tab-plants" class="tab active">
+    <div class="btn-row">
+      <button id="btn-water-all">Water all</button>
+      <button id="btn-pollinate">Cross-pollinate blooms</button>
+    </div>
+    <ul id="plant-list"></ul>
+  </section>
+  <section id="tab-shop" class="tab"><ul id="shop-list"></ul></section>
+  <section id="tab-diary" class="tab">
+    <form id="diary-form"><input id="diary-input" maxlength="280" placeholder="Leave a note in the town diary…" autocomplete="off"><button>Add</button></form>
+    <ul id="diary-list"></ul>
+  </section>
+  <section id="tab-feed" class="tab"><ul id="feed-list"></ul></section>
+</aside>
+
+<footer id="talk">
+  <div id="dragon-speech" aria-live="polite">Emberlyn: “Welcome to my garden. Tell me your name, or ask about the plants.”</div>
+  <form id="talk-form">
+    <input id="talk-input" maxlength="240" placeholder="Talk to Emberlyn…" autocomplete="off">
+    <button type="submit">Send</button>
+  </form>
+</footer>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
