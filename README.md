@@ -30,7 +30,7 @@ python3 -m http.server 8000
 ## Tests
 
 ```bash
-node --test "tests/*.test.js"
+node --test tests/garden.test.js
 ```
 
 Tests cover stage progression, gene inheritance and mutation bounds, growth/watering/evolution rules, cross-pollination generation, meter decay/rest/feeding, shop purchases, and dragon dialogue memory.
