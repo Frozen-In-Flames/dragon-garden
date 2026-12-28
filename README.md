@@ -6,7 +6,7 @@ A browser 3D virtual town garden kept by Emberlyn, a dragon who gardens and evol
 
 ## What it does
 
-- **3D town garden** — procedural houses, trees, market stall, roost, plaza, and 24 garden beds rendered with Three.js. Drag to look, scroll to zoom, W/A/S/D guide Emberlyn, E whistles her over.
+- **3D town garden** — procedural houses, trees, market stall, roost, plaza, and 24 garden beds rendered with Three.js. Drag to look, pinch or scroll to zoom, W/A/S/D guide Emberlyn, E whistles her over. On phones the dragon and garden own the first screen: Garden / Emberlyn / Talk open as collapsible bottom sheets from the dock, and quality/debug readouts stay hidden unless `?debug=1` or `?bench=1`.
 - **A dragon who gardens** — Emberlyn walks her rounds on her own: she finds the thirstiest plant and waters it, breathes warm light on blooms, rests at her roost when tired, and chases fireflies when playful.
 - **Plants evolve** — every plant grows seed → sprout → bud → bloom → evolved. Three dragon breaths on a mature bloom evolve it: bigger, brighter, haloed.
 - **Genetics** — each plant carries genes (hue, height, petal count, glow, resilience). Cross-pollinating two blooms makes a next-generation seed inheriting genes from both parents with mutation.

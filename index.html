@@ -2,43 +2,50 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dragon Garden — Emberlyn's Town Garden</title>
 <meta name="description" content="A browser 3D virtual town garden kept by Emberlyn, a dragon who gardens, talks, and evolves plants through genetics and dragon breath.">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=20261228-mobile">
 </head>
 <body>
 <div id="scene" aria-label="3D dragon garden town"></div>
 
 <header id="hud-top">
-  <div>
+  <div id="hud-title">
     <h1>🐉 Dragon Garden</h1>
     <p id="status-line">Emberlyn is tending the beds…</p>
-    <p id="quality-line"></p>
-    <label>Quality <select id="quality"><option value="auto">Auto</option><option value="rk3588">RK3588 baseline</option><option value="ryzen-mini">Ryzen mini-PC</option></select></label>
   </div>
-  <div id="wallet" title="Petal currency">🌸 <span id="petals">0</span> petals</div>
+  <div id="wallet" title="Petal currency">🌸 <span id="petals">0</span></div>
 </header>
 
-<aside id="meters" aria-label="Dragon meters">
-  <h2>Emberlyn</h2>
+<!-- Debug only: shown with ?debug=1 or ?bench=1, never on the player HUD. -->
+<div id="debug-hud" hidden>
+  <p id="quality-line"></p>
+  <label>Quality <select id="quality"><option value="auto">Auto</option><option value="rk3588">RK3588 baseline</option><option value="ryzen-mini">Ryzen mini-PC</option></select></label>
+</div>
+
+<aside id="meters" class="sheet" aria-label="Dragon meters" aria-hidden="true">
+  <div class="sheet-head"><h2>Emberlyn</h2><button class="sheet-close" data-close="meters" aria-label="Close Emberlyn panel">✕</button></div>
   <div id="meter-rows"></div>
   <div class="btn-row">
     <button id="btn-feed">Feed berries</button>
     <button id="btn-rest">Rest</button>
     <button id="btn-play">Play</button>
-    <button id="btn-whistle">Whistle (E)</button>
+    <button id="btn-whistle">Whistle</button>
   </div>
-  <p class="hint">Drag to look · scroll to zoom · W/A/S/D guide Emberlyn · E whistle</p>
+  <p class="hint">Drag to look · pinch or scroll to zoom · W/A/S/D guide Emberlyn · E whistle</p>
 </aside>
 
-<aside id="panel">
-  <nav id="tabs" role="tablist">
-    <button data-tab="plants" class="active">Plants</button>
-    <button data-tab="shop">Shop</button>
-    <button data-tab="diary">Diary</button>
-    <button data-tab="feed">Town feed</button>
-  </nav>
+<aside id="panel" class="sheet" aria-label="Garden panel" aria-hidden="true">
+  <div class="sheet-head">
+    <nav id="tabs" role="tablist">
+      <button data-tab="plants" class="active">Plants</button>
+      <button data-tab="shop">Shop</button>
+      <button data-tab="diary">Diary</button>
+      <button data-tab="feed">Town feed</button>
+    </nav>
+    <button class="sheet-close" data-close="panel" aria-label="Close garden panel">✕</button>
+  </div>
   <section id="tab-plants" class="tab active">
     <div class="btn-row">
       <button id="btn-water-all">Water all</button>
@@ -54,6 +61,12 @@
   <section id="tab-feed" class="tab"><ul id="feed-list"></ul></section>
 </aside>
 
+<nav id="dock" aria-label="Garden controls">
+  <button id="dock-panel" aria-expanded="false" aria-controls="panel">🌿 Garden</button>
+  <button id="dock-meters" aria-expanded="false" aria-controls="meters">🐉 Emberlyn</button>
+  <button id="dock-talk" aria-expanded="false" aria-controls="talk">💬 Talk</button>
+</nav>
+
 <footer id="talk">
   <div id="dragon-speech" aria-live="polite">Emberlyn: “Welcome to my garden. Tell me your name, or ask about the plants.”</div>
   <form id="talk-form">
@@ -62,6 +75,6 @@
   </form>
 </footer>
 
-<script type="module" src="src/app.js"></script>
+<script type="module" src="src/app.js?v=20261228-mobile"></script>
 </body>
 </html>

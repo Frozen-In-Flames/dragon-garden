@@ -9,6 +9,7 @@ let quality = detectTier(probeSignals(params.get("quality") || undefined));
 let governor = new ScaleGovernor(quality.tier);
 let rendererRef = null, sunRef = null, benchFrames = 0, benchMs = 0, frameNo = 0;
 const benchMode = params.has("bench");
+const debugMode = benchMode || params.has("debug");
 function applyQuality() {
   if (!rendererRef) return;
   const r = fitResolution(innerWidth, innerHeight, quality.tier, governor.scale, devicePixelRatio || 1);
@@ -83,6 +84,34 @@ function renderUI() {
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
+// Sheets start closed on phones so Emberlyn and the garden own the first
+// screen; the dock opens one at a time. Desktop starts with both open.
+const isPhone = () => matchMedia("(max-width: 820px)").matches;
+function setSheet(id, open) {
+  const sheet = document.getElementById(id);
+  sheet.classList.toggle("open", open);
+  sheet.setAttribute("aria-hidden", String(!open));
+  const btn = document.getElementById(`dock-${id}`);
+  if (btn) btn.setAttribute("aria-expanded", String(open));
+}
+function toggleSheet(id) {
+  const willOpen = !document.getElementById(id).classList.contains("open");
+  if (isPhone() && willOpen) setSheet(id === "panel" ? "meters" : "panel", false);
+  setSheet(id, willOpen);
+}
+$("#dock-panel").addEventListener("click", () => toggleSheet("panel"));
+$("#dock-meters").addEventListener("click", () => toggleSheet("meters"));
+document.querySelectorAll("[data-close]").forEach((b) =>
+  b.addEventListener("click", () => setSheet(b.dataset.close, false)));
+$("#dock-talk").addEventListener("click", () => {
+  const open = document.body.classList.toggle("talk-open");
+  $("#dock-talk").setAttribute("aria-expanded", String(open));
+  if (open) $("#talk-input").focus();
+});
+if (!isPhone()) { setSheet("panel", true); setSheet("meters", true); }
+if (["panel", "meters"].includes(params.get("open"))) { setSheet("panel", false); setSheet("meters", false); setSheet(params.get("open"), true); }
+if (debugMode) $("#debug-hud").hidden = false;
+
 document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => {
   document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("active", x === b));
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${b.dataset.tab}`));
@@ -154,12 +183,14 @@ $("#btn-feed").addEventListener("click", () => { feedDragon(state.meters, "berry
 $("#btn-rest").addEventListener("click", () => { state.activity = "rest"; setStatus("Emberlyn is resting by the roost."); });
 $("#btn-play").addEventListener("click", () => { state.activity = "play"; setStatus("Emberlyn is chasing fireflies over the beds."); });
 $("#btn-whistle").addEventListener("click", whistle);
-function whistle() { dragonTarget.set(0, 0, 6); state.activity = "garden"; setStatus("Emberlyn heard your whistle and is coming."); say("I heard you. Coming, coming, mind the tail."); }
+function whistle() { dragonTarget.set(0, 0, 4); state.activity = "garden"; setStatus("Emberlyn heard your whistle and is coming."); say("I heard you. Coming, coming, mind the tail."); }
 
 $("#talk-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = $("#talk-input"); const msg = input.value.trim(); if (!msg) return;
   input.value = "";
+  document.body.classList.add("talk-open");
+  $("#dock-talk").setAttribute("aria-expanded", "true");
   const { reply, memory } = dragonReply(msg, state.memory, rng);
   state.memory = memory; say(reply);
   logFeed(`You said: “${msg.slice(0, 90)}”`);
@@ -216,11 +247,21 @@ async function init3D() {
   const scene = new T.Scene();
   scene.background = new T.Color(0x9fd8e8);
   scene.fog = new T.Fog(0x9fd8e8, 45, 110);
-  const camera = new T.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 300);
-  let yaw = 0.6, pitch = 0.62, dist = 30;
-  const placeCam = () => camera.position.set(
-    Math.sin(yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist + 2, Math.cos(yaw) * Math.cos(pitch) * dist);
-  placeCam(); camera.lookAt(0, 1.5, 0);
+  // Portrait phones get a wider lens and a closer, lower camera aimed at the
+  // beds where Emberlyn starts, so the dragon is large on the first screen
+  // instead of a speck behind the panels.
+  const portrait = () => innerHeight > innerWidth;
+  const camera = new T.PerspectiveCamera(portrait() ? 64 : 50, innerWidth / innerHeight, 0.1, 300);
+  let yaw = 0.35, pitch = portrait() ? 0.46 : 0.58, dist = portrait() ? 23 : 30;
+  const camTarget = new T.Vector3(0, 1.4, 1.5);
+  const placeCam = () => {
+    camera.position.set(
+      camTarget.x + Math.sin(yaw) * Math.cos(pitch) * dist,
+      camTarget.y + Math.sin(pitch) * dist,
+      camTarget.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+    camera.lookAt(camTarget);
+  };
+  placeCam();
 
   scene.add(new T.HemisphereLight(0xcfefff, 0x3d6b35, 1.15));
   const sun = new T.DirectionalLight(0xfff2cc, 2.1);
@@ -402,21 +443,38 @@ async function init3D() {
     const spike = new T.Mesh(new T.ConeGeometry(0.14, 0.42, 6), mat(0xf6e3c5));
     spike.position.set(0, 2.32 - i * 0.1, 0.9 - i * 0.62); dragon.add(spike);
   }
-  dragon.position.set(0, 0, 6); scene.add(dragon);
+  dragon.position.set(0, 0, 4); scene.add(dragon);
   state.plants.forEach(buildPlantMesh);
 
-  // Controls: drag orbit, wheel zoom, WASD guide, E whistle.
+  // Controls: drag orbit, pinch/wheel zoom, WASD guide, E whistle.
   let dragging = false, px = 0, py = 0;
+  const pointers = new Map(); let pinchDist = 0;
   const el = renderer.domElement;
-  el.addEventListener("pointerdown", (e) => { dragging = true; px = e.clientX; py = e.clientY; });
-  addEventListener("pointerup", () => { dragging = false; });
+  el.addEventListener("pointerdown", (e) => {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    dragging = pointers.size === 1; px = e.clientX; py = e.clientY;
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  });
+  const endPointer = (e) => { pointers.delete(e.pointerId); dragging = false; pinchDist = 0; };
+  addEventListener("pointerup", endPointer);
+  addEventListener("pointercancel", endPointer);
   addEventListener("pointermove", (e) => {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2 && pinchDist > 0) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d > 0) { dist = Math.max(12, Math.min(48, dist * pinchDist / d)); pinchDist = d; placeCam(); }
+      return;
+    }
     if (!dragging) return;
     yaw -= (e.clientX - px) * 0.005; pitch = Math.max(0.15, Math.min(1.25, pitch + (e.clientY - py) * 0.004));
-    px = e.clientX; py = e.clientY; placeCam(); camera.lookAt(0, 1.5, 0);
+    px = e.clientX; py = e.clientY; placeCam();
   });
   el.addEventListener("wheel", (e) => {
-    dist = Math.max(14, Math.min(48, dist + e.deltaY * 0.03)); placeCam(); camera.lookAt(0, 1.5, 0);
+    dist = Math.max(12, Math.min(48, dist + e.deltaY * 0.03)); placeCam();
   }, { passive: true });
   const keys = {};
   addEventListener("keydown", (e) => {
@@ -425,7 +483,7 @@ async function init3D() {
   });
   addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
   addEventListener("resize", () => {
-    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    camera.aspect = innerWidth / innerHeight; camera.fov = portrait() ? 64 : 50; camera.updateProjectionMatrix(); placeCam();
     applyQuality();
   });
 
@@ -515,7 +573,7 @@ async function init3D() {
       if (bursts[i].life <= 0) { scene.remove(bursts[i].points); bursts.splice(i, 1); }
     }
     renderer.render(scene, camera);
-    if (frameNo % 30 === 0) {
+    if (debugMode && frameNo % 30 === 0) {
       const info = renderer.info.render;
       const el = document.querySelector("#quality-line");
       if (el) el.textContent = `${quality.tier.id} · ${Math.round(1000 / Math.max(governor.emaMs, 0.01))} fps · internal ${renderer.domElement.width}x${renderer.domElement.height} scale ${governor.scale} · draws ${info.calls}/${quality.tier.maxDrawCalls} · tris ${info.triangles}/${quality.tier.maxTriangles}`;
@@ -537,7 +595,7 @@ async function init3D() {
   }
   applyQuality();
   animate();
-  setStatus("Emberlyn is tending the beds. Talk to her below.");
+  setStatus("Emberlyn is tending the beds.");
 }
 
 const qualitySel = document.querySelector("#quality");
